@@ -1,9 +1,5 @@
 
-# Expedition 33 – Cursor Lock Diagnostics
-
-A cursor confinement mod for **Clair Obscur: Expedition 33**, designed to diagnose and monitor cursor lock behaviour while in-game.
-
-This diagnostic build retains the same cursor confinement behaviour as the original release, while recording additional diagnostic information to assist with troubleshooting.
+# Expedition 33 – Cursor Lock Fix
 
 ## Features
 
