@@ -1,127 +1,102 @@
-
 # Expedition 33 – Cursor Lock Fix
+
+A UE4SS mod for Clair Obscur: Expedition 33 that keeps the cursor inside the focused game window and adds optional input fixes for timed combat.
 
 ## Features
 
-- Cursor confinement during gameplay.
-- Diagnostic logging of cursor guard behaviour.
-- Retains the functionality of the original release.
-- Utilises UE4SS for mod loading.
-- Includes the cursor guard source code.
+- Cursor confinement during gameplay and menus, with release on Alt+Tab.
+- Optional cursor hiding, mouse movement filtering, and input recovery during timed combat.
+- A compact in-game settings menu opened with **Ctrl+Alt+F8**.
+- Diagnostic logging for cursor confinement and combat input.
+- A prebuilt DLL and source code.
 
 ## Requirements
 
-- Clair Obscur: Expedition 33 (Windows, Steam).
+- Clair Obscur: Expedition 33 on Windows through Steam.
 - [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases).
 
 > [!NOTE]
-> This build is intended for the Windows Steam version of Expedition 33. Compatibility with other platforms and storefronts has not been confirmed.
+> This build targets the Windows Steam version. Compatibility with other platforms and storefronts is unverified.
 
 ## Installation
 
 ### 1. Install UE4SS
 
-1. Download the latest release of [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases).
-   - Reference version: `UE4SS_v4.0.0.zip`.
-2. Navigate to your Expedition 33 installation directory.
+1. Download [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases). The reference archive for this guide is `UE4SS_v4.0.0.zip`.
+2. In your Steam Library, right-click Expedition 33 and select **Manage → Browse local files**.
+3. Open `Sandfall\Binaries\Win64` and extract the contents of the UE4SS archive directly into that directory.
 
-   You can locate this through Steam by right-clicking the game in your Library and selecting **Manage → Browse local files**.
+### 2. Install Cursor Lock Fix
 
-3. Navigate to the following directory:
-
-   ```
-   Expedition 33\Sandfall\Binaries\Win64\
-   ```
-
-4. Extract the contents of the UE4SS archive directly into the `Win64` directory.
-
-### 2. Install the Cursor Lock Mod
-
-1. Download and extract the mod archive.
-2. Move the `Expedition33CursorLockFix` folder into:
-
-   ```
-   Sandfall\Binaries\Win64\ue4ss\Mods\
-   ```
-
-3. Verify that the mod folder contains `enabled.txt` and the `Scripts` directory.
-4. Launch Expedition 33 normally through Steam.
+1. Close the game. If you are upgrading, move the old Cursor Lock mod folder out of `ue4ss\Mods`.
+2. Create `Sandfall\Binaries\Win64\ue4ss\Mods\Expedition33CursorLock`.
+3. Extract the contents of the mod ZIP directly into that folder. You should see `enabled.txt` and `Scripts` immediately inside it.
+4. Launch Expedition 33 through Steam.
 
 ## Directory Structure
 
-Once installed, your `Win64` directory should resemble the following:
+The files relevant to this mod should look like this:
 
 ```text
 Win64/
-├── amd_fidelityfx_framegeneration_dx12.dll
-├── amd_fidelityfx_upscaler_dx12.dll
 ├── dwmapi.dll
-├── OpenColorIO_2_3.dll
-├── OpenImageDenoise.dll
 ├── SandFall-Win64-Shipping.exe
-├── tbb.dll
-├── tbb12.dll
-├── tbbmalloc.dll
-├── D3D12/
 └── ue4ss/
-    ├── LICENSE
-    ├── Mods/
-    │   ├── mods.txt
-    │   ├── BPML_GenericFunctions/
-    │   ├── BPModLoaderMod/
-    │   ├── CheatManagerEnablerMod/
-    │   ├── ConsoleCommandsMod/
-    │   ├── ConsoleEnablerMod/
-    │   ├── Expedition33CursorLockFix/
-    │   │   ├── enabled.txt
-    │   │   ├── README.md
-    │   │   ├── Scripts/
-    │   │   │   ├── E33CursorGuard.dll
-    │   │   │   └── main.lua
-    │   │   └── Source/
-    │   │       └── cursor_guard.c
-    │   ├── Keybinds/
-    │   ├── LineTraceMod/
-    │   ├── shared/
-    │   └── SplitScreenMod/
-    └── UE4SS_SDK_Backends/
+    ├── UE4SS.dll
+    └── Mods/
+        └── Expedition33CursorLock/
+            ├── enabled.txt
+            ├── README.md
+            ├── Scripts/
+            │   ├── Cinzel/
+            │   ├── E33CursorGuard.dll
+            │   ├── E33Menu.ini
+            │   └── main.lua
+            └── Source/
 ```
 
 > [!IMPORTANT]
-> Ensure the `Expedition33CursorLockFix` folder is not nested inside another folder of the same name. Incorrect folder placement may prevent UE4SS from loading the mod.
+> Avoid an extra nested mod folder. The entry script should be at `ue4ss\Mods\Expedition33CursorLock\Scripts\main.lua`.
+
+## In-Game Settings
+
+With the game focused, press **Ctrl+Alt+F8** to open **Input Settings** in the upper-right corner. Click **Done**, press **Esc**, or press **Ctrl+Alt+F8** again to close it.
+
+| Toggle | What it does |
+| --- | --- |
+| **Lock cursor to game** | Keeps the pointer inside the game window while it has focus, including in menus. Alt+Tab releases the pointer. |
+| **Hide cursor in combat** | Hides the pointer during detected timed combat sequences, such as enemy attacks. The game can show it again when the sequence ends. |
+| **Block combat mouse movement** | Filters mouse movement during timed combat sequences to reduce interference with keyboard dodges and parries. Clicks and scrolling still pass through. |
+| **Recover combat inputs** | Sends a brief F24 pulse before the first eligible keypress or click in a timed sequence. Mouse movement that reaches the game can trigger another pulse before the next eligible input. The original keypress or click passes through once. Keep F24 unbound when this option is enabled. |
+
+All four options are enabled by default. Changes take effect immediately and are saved to `%LOCALAPPDATA%\Sandfall\Saved\Expedition33CursorLock.ini`. The combat options apply during timed sequences, so normal mouse movement is available between them.
+
+To change the menu text size, edit `FontScale` in `Scripts\E33Menu.ini` and restart the game.
 
 ## Diagnostics and Bug Reporting
 
-If you encounter issues with cursor confinement, please include the following information when submitting a GitHub issue:
+Open Input Settings with **Ctrl+Alt+F8** and click **Logging** near the issue to mark the session log at `%TEMP%\Expedition33CursorLock.log`. The log records cursor confinement, focus changes, combat sequence boundaries, filtered mouse movement, and input priming.
 
-- Game version.
-- Installed UE4SS version.
-- Windows version.
-- Display mode (Fullscreen, Borderless or Windowed).
-- Number of connected monitors.
-- Description of the issue.
-- Steps to reproduce the issue.
-- Any available diagnostic logs.
+When opening a GitHub issue, include the following details:
 
-Diagnostic information is particularly useful when investigating inconsistent cursor confinement behaviour.
+- Game, UE4SS, and Windows versions.
+- Display mode and number of connected monitors.
+- Which toggles were enabled.
+- What happened and the steps to reproduce it.
+- A copy of `Expedition33CursorLock.log`, if available.
 
 ## Troubleshooting
 
-If the mod does not appear to be functioning:
-
-- Verify that UE4SS is installed in the correct directory.
-- Confirm that the `Expedition33CursorLockFix` folder is located within `ue4ss\Mods\`.
-- Ensure `enabled.txt` is present.
-- Confirm that both `main.lua` and `E33CursorGuard.dll` are present in the `Scripts` directory.
-- Check the UE4SS logs for loading errors.
-- Temporarily disable other potentially conflicting mods.
+- Verify that UE4SS is installed in `Sandfall\Binaries\Win64`.
+- Confirm that `enabled.txt` is in `ue4ss\Mods\Expedition33CursorLock` and that `main.lua` and `E33CursorGuard.dll` are in `Scripts`.
+- Check `UE4SS.log` for entries mentioning `Expedition33CursorLock` if the menu never opens or the diagnostic log is missing.
+- Temporarily disable other mods that affect cursor locking or combat input, including separate installations of Expedition33InputFix and InstantTimeInputTrace.
+- To test cursor confinement by itself, enable **Lock cursor to game** and switch off the three combat options.
 
 ## Uninstallation
 
-To uninstall the mod:
-
 1. Close Expedition 33.
-2. Navigate to `Sandfall\Binaries\Win64\ue4ss\Mods\`.
-3. Delete the `Expedition33CursorLockFix` folder.
+2. Open `Sandfall\Binaries\Win64\ue4ss\Mods`.
+3. Remove the `Expedition33CursorLock` folder.
 
-UE4SS does not need to be removed if you are using it for other mods.
+You can keep UE4SS installed for other mods.
