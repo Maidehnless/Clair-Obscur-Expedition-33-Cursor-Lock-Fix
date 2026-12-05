@@ -389,6 +389,9 @@ static DWORD WINAPI watch_cursor(void *unused)
         } else if (!message.hwnd && (message.message == MARK_GUARD ||
                    (message.message == WM_TIMER && message.wParam == timer))) {
             update_clip(message.message == MARK_GUARD);
+            if (message.message == MARK_GUARD) {
+                combat_log_input_state();
+            }
         } else if (!settings_handle_message(&message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -421,7 +424,7 @@ static void notify_worker(UINT message)
 
 void settings_mark_log(void)
 {
-    log_native("Diagnostic marker requested from Input Settings.");
+    log_native("Diagnostic marker requested.");
     notify_worker(MARK_GUARD);
 }
 

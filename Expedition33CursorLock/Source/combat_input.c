@@ -13,8 +13,10 @@ static HMODULE dll_module;
 static HHOOK game_message_hook;
 static DWORD hooked_thread;
 static UINT combat_refresh_message;
+static BOOL raw_packets_hooked;
 static volatile LONG sequence_active, recovery_armed, menu_open;
 static volatile LONG filtered_moves, recovered_actions;
+static volatile LONG roaming_moves, roaming_raw_messages, roaming_raw_reads;
 static HWND hidden_for;
 static HCURSOR previous_cursor;
 
@@ -26,11 +28,20 @@ static HWND current_game_window(void)
     return (HWND)InterlockedCompareExchangePointer((void *volatile *)&game_window, NULL, NULL);
 }
 
+static BOOL sequence_running(void)
+{
+    return InterlockedCompareExchange(&sequence_active, 0, 0) != 0;
+}
+
+static BOOL foreground_game_input(HWND window)
+{
+    return window && window == GetForegroundWindow() &&
+           InterlockedCompareExchange(&menu_open, 0, 0) == 0;
+}
+
 static BOOL combat_in_focus(HWND window)
 {
-    return window && window == current_game_window() && window == GetForegroundWindow() &&
-           InterlockedCompareExchange(&sequence_active, 0, 0) != 0 &&
-           InterlockedCompareExchange(&menu_open, 0, 0) == 0;
+    return window == current_game_window() && sequence_running() && foreground_game_input(window);
 }
 
 static void restore_cursor(HWND window)
@@ -117,10 +128,15 @@ static BOOL mouse_has_motion(const RAWMOUSE *mouse)
     return mouse->lLastX || mouse->lLastY || (mouse->usFlags & MOUSE_MOVE_ABSOLUTE);
 }
 
+static BOOL is_raw_mouse(const RAWINPUT *record, size_t length)
+{
+    return length >= offsetof(RAWINPUT, data.mouse) + sizeof(RAWMOUSE) &&
+           record->header.dwType == RIM_TYPEMOUSE;
+}
+
 static BOOL motion_only(const RAWINPUT *record, size_t length)
 {
-    if (length < offsetof(RAWINPUT, data.mouse) + sizeof(RAWMOUSE) ||
-        record->header.dwType != RIM_TYPEMOUSE) {
+    if (!is_raw_mouse(record, length)) {
         return FALSE;
     }
     const RAWMOUSE *mouse = &record->data.mouse;
@@ -142,6 +158,14 @@ static BOOL drop_raw_move(const MSG *message)
     return TRUE;
 }
 
+static BOOL block_movement_message(const MSG *message)
+{
+    // Let Unreal dispatch WM_INPUT normally when its GetRawInputData call is hooked.
+    // The raw hook filters the axes while Unreal keeps ownership of message cleanup.
+    return message->message == WM_MOUSEMOVE ||
+           (!raw_packets_hooked && message->message == WM_INPUT && drop_raw_move(message));
+}
+
 static LRESULT CALLBACK game_get_message(int code, WPARAM wparam, LPARAM lparam)
 {
     if (code == HC_ACTION && wparam == PM_REMOVE) {
@@ -159,8 +183,7 @@ static LRESULT CALLBACK game_get_message(int code, WPARAM wparam, LPARAM lparam)
 
             if (combat_in_focus(window)) {
                 BOOL block_movement = option_enabled(COMBAT_MOVEMENT);
-                if (block_movement && (message->message == WM_MOUSEMOVE ||
-                    (message->message == WM_INPUT && drop_raw_move(message)))) {
+                if (block_movement && block_movement_message(message)) {
                     message->message = WM_NULL;
                     InterlockedIncrement(&filtered_moves);
                 } else if (message->message == WM_MOUSEMOVE) {
@@ -170,6 +193,12 @@ static LRESULT CALLBACK game_get_message(int code, WPARAM wparam, LPARAM lparam)
                     prime_input(window);
                     InterlockedIncrement(&recovered_actions);
                 }
+            } else if (!sequence_running() && foreground_game_input(window)) {
+                if (message->message == WM_MOUSEMOVE) {
+                    InterlockedIncrement(&roaming_moves);
+                } else if (message->message == WM_INPUT) {
+                    InterlockedIncrement(&roaming_raw_messages);
+                }
             }
         }
     }
@@ -178,8 +207,7 @@ static LRESULT CALLBACK game_get_message(int code, WPARAM wparam, LPARAM lparam)
 
 static void filter_mouse_record(RAWINPUT *record, size_t length, BOOL block_movement)
 {
-    if (length < offsetof(RAWINPUT, data.mouse) + sizeof(RAWMOUSE) ||
-        record->header.dwType != RIM_TYPEMOUSE) {
+    if (!is_raw_mouse(record, length)) {
         return;
     }
 
@@ -204,8 +232,15 @@ static UINT WINAPI filter_raw_data(HRAWINPUT handle, UINT command, LPVOID data,
                                     PUINT size, UINT header_size)
 {
     const UINT result = original_raw_data(handle, command, data, size, header_size);
-    if (result != (UINT)-1 && command == RID_INPUT && data && combat_in_focus(current_game_window())) {
-        filter_mouse_record((RAWINPUT *)data, result, option_enabled(COMBAT_MOVEMENT));
+    if (result != (UINT)-1 && command == RID_INPUT && data) {
+        RAWINPUT *record = data;
+        const HWND window = current_game_window();
+        if (combat_in_focus(window)) {
+            filter_mouse_record(record, result, option_enabled(COMBAT_MOVEMENT));
+        } else if (!sequence_running() && foreground_game_input(window) &&
+                   is_raw_mouse(record, result) && mouse_has_motion(&record->data.mouse)) {
+            InterlockedIncrement(&roaming_raw_reads);
+        }
     }
     return result;
 }
@@ -324,8 +359,25 @@ void combat_start(HMODULE module)
     dll_module = module;
     combat_refresh_message = RegisterWindowMessageW(L"Expedition33CursorLock.CombatRefresh");
     const unsigned int installed = hook_game_raw_input();
-    log_native("Combat raw input hooks: packet=%d buffer=%d. Legacy mouse filtering is also available.",
-               (installed & 1) != 0, (installed & 2) != 0);
+    raw_packets_hooked = (installed & 1) != 0;
+    log_native("Combat raw input hooks: packet=%d buffer=%d wm_input_fallback=%d.",
+               raw_packets_hooked, (installed & 2) != 0, !raw_packets_hooked);
+}
+
+void combat_log_input_state(void)
+{
+    const HWND window = current_game_window();
+    const DWORD thread = window ? GetWindowThreadProcessId(window, NULL) : 0;
+    GUITHREADINFO info = {.cbSize = sizeof(info)};
+    const BOOL queried = thread && GetGUIThreadInfo(thread, &info);
+    log_native("Camera input probe: sequence=%d foreground_game=%d capture=%s "
+               "noncombat_mouse_moves=%ld noncombat_raw_messages=%ld noncombat_raw_mouse_reads=%ld",
+               sequence_running(), window && window == GetForegroundWindow(),
+               !queried ? "unavailable" : info.hwndCapture == window ? "game" :
+               info.hwndCapture ? "other-window" : "none",
+               InterlockedCompareExchange(&roaming_moves, 0, 0),
+               InterlockedCompareExchange(&roaming_raw_messages, 0, 0),
+               InterlockedCompareExchange(&roaming_raw_reads, 0, 0));
 }
 
 void combat_watch_window(HWND window)

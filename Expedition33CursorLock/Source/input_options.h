@@ -15,6 +15,7 @@ void log_native(const char *format, ...);
 void combat_start(HMODULE module);
 void combat_watch_window(HWND window);
 void combat_set_sequence(BOOL active);
+void combat_log_input_state(void);
 void combat_refresh_cursor(void);
 void combat_set_menu_open(BOOL open);
 void combat_stop(void);

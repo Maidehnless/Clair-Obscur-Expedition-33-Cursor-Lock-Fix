@@ -19,7 +19,7 @@ local function log(message, mode)
     end
 end
 
-log(os.date("%Y-%m-%d") .. " combat input build: Lua entry point reached.", "wb")
+log(os.date("%Y-%m-%d") .. " camera recovery build: Lua entry point reached.", "wb")
 local cursorDll, searchError = package.searchpath("E33CursorGuard", package.cpath)
 if not cursorDll then
     log("DLL lookup failed: " .. tostring(searchError))
@@ -60,7 +60,7 @@ RegisterKeyBind(Key.ESCAPE, function()
         ExecuteInGameThread(function() menu.Close(true) end)
     end
 end)
-log("Ctrl+Alt+F8 opens Input Settings.")
+log("Ctrl+Alt+F8 opens Input Settings. Ctrl+Alt+F6 restores the gameplay camera.")
 
 local battleListener = "/Game/Gameplay/BP_BattleListener.BP_BattleListener_C"
 local battleCharacter = "/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_Battle_Base.BP_jRPG_Character_Battle_Base_C"
@@ -68,11 +68,38 @@ local battleCharacter = "/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_
 local active = {}
 local activeCount = 0
 local sequenceHooksReady = false
+local battleRevision = 0
+
+local camera = require("E33CameraRecovery").create(log, native.Mark, function()
+    local otherMenu = ModRef and ModRef:GetSharedVariable("Expedition33InputMenuWidget")
+    local viewport = otherMenu and otherMenu:IsValid() and FindFirstOf("GameViewportSubsystem")
+    return activeCount == 0 and not menu.IsOpen() and
+           not (viewport and viewport:IsValid() and viewport:IsWidgetAdded(otherMenu))
+end)
+RegisterKeyBind(Key.F6, modifiers, function()
+    ExecuteInGameThread(camera.Recover)
+end)
 
 local function clearBattle()
+    battleRevision = battleRevision + 1
     active = {}
     activeCount = 0
     native.EndSequence()
+end
+
+local function battleFinished()
+    clearBattle()
+    local revision = battleRevision
+    local function observeAfterBattle()
+        if revision == battleRevision and activeCount == 0 then
+            camera.Observe("after battle")
+        end
+    end
+    if ExecuteInGameThreadWithDelay then
+        ExecuteInGameThreadWithDelay(250, observeAfterBattle)
+    else
+        ExecuteWithDelay(250, function() ExecuteInGameThread(observeAfterBattle) end)
+    end
 end
 
 local function characterId(context)
@@ -109,7 +136,7 @@ end
 
 local hooks = {
     {path = battleListener .. ":BPI_OnBattleStart", callback = clearBattle},
-    {path = battleListener .. ":OnBattleStop", callback = clearBattle},
+    {path = battleListener .. ":OnBattleStop", callback = battleFinished},
     {path = battleCharacter .. ":OnBattleSequenceStarts", callback = sequenceStart},
     {path = battleCharacter .. ":OnBattleSequenceFinished", callback = sequenceEnd},
 }
